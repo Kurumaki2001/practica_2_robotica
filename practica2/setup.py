@@ -30,6 +30,7 @@ setup(
     entry_points={
         'console_scripts': [
             'image_ingestor = practica2.image_ingestor:main',
+            'image_rectifier = practica2.image_rectifier:main',
         ],
     },
 )
