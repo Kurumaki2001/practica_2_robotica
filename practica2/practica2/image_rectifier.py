@@ -7,6 +7,9 @@ con ellos, calcula una sola vez los mapas de corrección de OpenCV. Después se
 suscribe a la imagen de la cámara, la convierte en una imagen de OpenCV con
 cv_bridge, le quita la distorsión con cv2.remap y la publica en otro topic para
 verla al lado de la original.
+
+Si se le da una carpeta en el parámetro snapshot_directory, guarda además la
+primera pareja de imágenes original/corregida para poder compararlas.
 """
 
 import os
@@ -38,6 +41,10 @@ PUBLISHER_QUEUE_SIZE = 10
 WARNING_PERIOD_SEC = 5.0
 MAP_TYPE = cv2.CV_16SC2
 INTERPOLATION = cv2.INTER_LINEAR
+# Cadena vacía: no se guarda ninguna pareja de imágenes.
+DEFAULT_SNAPSHOT_DIRECTORY = ''
+ORIGINAL_SNAPSHOT_NAME = 'original.png'
+RECTIFIED_SNAPSHOT_NAME = 'rectified.png'
 
 
 def _matrix_from_yaml(entry: dict) -> np.ndarray:
@@ -79,6 +86,11 @@ class ImageRectifier(Node):
         alpha: float = self.declare_parameter('alpha', DEFAULT_ALPHA).value
         input_topic: str = self.declare_parameter('input_topic', DEFAULT_INPUT_TOPIC).value
         output_topic: str = self.declare_parameter('output_topic', DEFAULT_OUTPUT_TOPIC).value
+        self._snapshot_directory: str = self.declare_parameter(
+            'snapshot_directory', DEFAULT_SNAPSHOT_DIRECTORY).value
+        # Solo se guarda una pareja: con la primera ya se ve el efecto, y así
+        # no se escribe en disco a 30 fps.
+        self._snapshot_pending = bool(self._snapshot_directory)
 
         camera_matrix, distortion, self._image_size = self._load_calibration(calibration_file)
         self._coordinate_map, self._interpolation_map = self._compute_rectification_maps(
@@ -200,6 +212,41 @@ class ImageRectifier(Node):
         # La cabecera se copia para conservar la marca de tiempo y el frame.
         rectified_msg.header = msg.header
         self._publisher.publish(rectified_msg)
+
+        if self._snapshot_pending:
+            self._save_snapshot(image, rectified)
+
+    def _save_snapshot(self, original: np.ndarray, rectified: np.ndarray) -> None:
+        """
+        Guarda la pareja original/corregida en snapshot_directory.
+
+        Si falla la escritura, se avisa y no se vuelve a intentar, para no
+        llenar el log con el mismo error en cada imagen.
+
+        Parameters
+        ----------
+        original : np.ndarray
+            Imagen de la cámara tal como llega (BGR).
+        rectified : np.ndarray
+            La misma imagen sin distorsión (BGR).
+
+        """
+        self._snapshot_pending = False
+        original_path = os.path.join(self._snapshot_directory, ORIGINAL_SNAPSHOT_NAME)
+        rectified_path = os.path.join(self._snapshot_directory, RECTIFIED_SNAPSHOT_NAME)
+        try:
+            os.makedirs(self._snapshot_directory, exist_ok=True)
+        except OSError as error:
+            self.get_logger().error(f'No se ha podido crear {self._snapshot_directory}: {error}')
+            return
+
+        # cv2.imwrite no lanza excepciones: devuelve False si no puede escribir.
+        if cv2.imwrite(original_path, original) and cv2.imwrite(rectified_path, rectified):
+            self.get_logger().info(
+                f'Pareja original/corregida guardada en {self._snapshot_directory}')
+        else:
+            self.get_logger().error(
+                f'No se ha podido guardar la pareja en {self._snapshot_directory}')
 
 
 def main(args: list[str] | None = None) -> None:
