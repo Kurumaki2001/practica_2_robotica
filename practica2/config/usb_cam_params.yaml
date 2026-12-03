@@ -12,7 +12,7 @@
     framerate: 30.0
     camera_name: 'usb_cam'
     frame_id: 'usb_cam'
-    # Vacío hasta que haya calibración (parte 2). Entonces se pondrá
-    # 'package://practica2/config/camera_calibration.yaml' para que usb_cam la
-    # publique en /usb_cam/camera_info.
-    camera_info_url: ''
+    # Calibración obtenida con camera_calibration. Con ella, usb_cam
+    # rellena /usb_cam/camera_info con K, D, R y P. camera_name tiene que
+    # coincidir con el camera_name del fichero o el driver avisa al cargarlo.
+    camera_info_url: 'package://practica2/config/camera_calibration.yaml'
